@@ -1,5 +1,6 @@
 'use client'
 
+import { analyzeRetina } from "@/lib/api";
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -23,31 +24,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-
-const analysisResponse = {
-  generated_at: '2026-08-06T14:32:00Z',
-  generated_by: 'Retinal-IQ AI Engine v1.0',
-  analysis: {
-    dr: {
-      grade: 'No DR',
-      title: 'No signs of diabetic retinopathy',
-      description:
-        'The retinal image shows no visible signs of diabetic retinopathy. Continue routine screening and maintain regular clinical follow-up.',
-      confidence: { value: 99.5, unit: '%' },
-    },
-    progression: {
-      risk_level: 'High',
-      progression_risk: 56,
-      risk_score: { value: 9, max: 16 },
-      risk_color: 'orange',
-      recommendation: 'Schedule an ophthalmology follow-up within 3 months.',
-      clinical_summary:
-        'The submitted fundus image is of sufficient quality for analysis and demonstrates no visible microaneurysms, hemorrhages, exudates, or other features associated with diabetic retinopathy. Based on the image and the provided clinical context, the estimated risk of progression over the next 12 months is moderate. Continue glycemic and cardiovascular risk factor management with routine ophthalmic screening.',
-      key_factors: ['Diabetes >10 years', 'Elevated HbA1c', 'Hypertension', 'High cholesterol'],
-    },
-  },
-  disclaimer: 'This assessment is AI-assisted and should not replace professional medical diagnosis.',
-}
 
 type PatientForm = {
   age: string
@@ -99,11 +75,22 @@ function ConfidenceRing({ value }: { value: number }) {
   return <div className="relative flex size-24 items-center justify-center"><svg className="size-full -rotate-90" viewBox="0 0 72 72" role="img" aria-label={`${value}% confidence`}><circle cx="36" cy="36" r={radius} fill="none" stroke="currentColor" strokeWidth="5" className="text-muted" /><motion.circle initial={{ strokeDashoffset: circumference }} animate={{ strokeDashoffset: offset }} transition={{ duration: 1.2, ease: 'easeOut' }} cx="36" cy="36" r={radius} fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray={circumference} className="text-primary" /></svg><div className="absolute text-center"><p className="text-sm font-bold text-foreground">{value}%</p><p className="text-[9px] text-muted-foreground">confidence</p></div></div>
 }
 
-function ProgressionGauge({ risk }: { risk: number }) {
+function ProgressionGauge({
+  risk,
+  color,
+}: {
+  risk: number
+  color: string
+}) {
+  const colorMap: Record<string, string> = {
+    green: "text-green-500",
+    orange: "text-orange-500",
+    red: "text-red-500",
+  }
   const radius = 82
   const circumference = Math.PI * radius
   const offset = circumference - (risk / 100) * circumference
-  return <div className="relative h-32 w-56"><svg viewBox="0 0 200 112" className="size-full" role="img" aria-label={`${risk}% progression risk`}><path d="M18 100 A82 82 0 0 1 182 100" fill="none" stroke="currentColor" strokeWidth="14" strokeLinecap="round" className="text-muted" /><motion.path d="M18 100 A82 82 0 0 1 182 100" fill="none" stroke="currentColor" strokeWidth="14" strokeLinecap="round" strokeDasharray={circumference} initial={{ strokeDashoffset: circumference }} animate={{ strokeDashoffset: offset }} transition={{ duration: 1.3, ease: 'easeOut' }} className="text-orange-500" /></svg><div className="absolute inset-x-0 bottom-0 text-center"><p className="text-3xl font-semibold tracking-tight text-foreground">{risk}%</p><p className="text-xs text-muted-foreground">progression risk</p></div></div>
+  return <div className="relative h-32 w-56"><svg viewBox="0 0 200 112" className="size-full" role="img" aria-label={`${risk}% progression risk`}><path d="M18 100 A82 82 0 0 1 182 100" fill="none" stroke="currentColor" strokeWidth="14" strokeLinecap="round" className="text-muted" /><motion.path d="M18 100 A82 82 0 0 1 182 100" fill="none" stroke="currentColor" strokeWidth="14" strokeLinecap="round" strokeDasharray={circumference} initial={{ strokeDashoffset: circumference }} animate={{ strokeDashoffset: offset }} transition={{ duration: 1.3, ease: 'easeOut' }} className={colorMap[color] || "text-orange-500"} /></svg><div className="absolute inset-x-0 bottom-0 text-center"><p className="text-3xl font-semibold tracking-tight text-foreground">{risk}%</p><p className="text-xs text-muted-foreground">progression risk</p></div></div>
 }
 
 function ResultCard({ children, delay = 0, className = '' }: { children: React.ReactNode; delay?: number; className?: string }) {
@@ -111,18 +98,90 @@ function ResultCard({ children, delay = 0, className = '' }: { children: React.R
 }
 
 function GradeBadge({ grade }: { grade: string }) {
-  const isNo = grade === 'No DR'
-  return <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${isNo ? 'bg-emerald-500/10 text-emerald-700' : 'bg-orange-500/10 text-orange-700'}`}><ShieldCheck className="size-4" />{grade}</span>
+
+  const styles: Record<string, string> = {
+    NODR: "bg-emerald-500/10 text-emerald-700",
+    MILD: "bg-yellow-500/10 text-yellow-700",
+    MODERATE: "bg-orange-500/10 text-orange-700",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${styles[grade] || "bg-red-500/10 text-red-700"}`}
+    >
+      <ShieldCheck className="size-4" />
+      {grade}
+    </span>
+  );
 }
 
-function ResultPanel() {
-  const { dr, progression } = analysisResponse.analysis
+function ResultPanel({ data }: { data: any }) {
+  if (!data?.analysis) return null;
+  const { dr, progression } = data.analysis;
   return <div className="flex flex-col gap-4"><ResultCard><div className="flex flex-wrap items-start justify-between gap-4"><SectionHeading eyebrow="Analysis result" title="DR analysis" icon={ShieldCheck} /><GradeBadge grade={dr.grade} /></div><div className="mt-6 flex flex-col gap-5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4 sm:flex-row sm:items-center"><ConfidenceRing value={dr.confidence.value} /><div className="flex-1"><p className="text-xl font-semibold tracking-tight text-foreground">{dr.title}</p><p className="mt-2 text-sm leading-6 text-muted-foreground">{dr.description}</p></div></div></ResultCard>
-    <ResultCard delay={0.1}><SectionHeading eyebrow="Risk assessment" title="Progression risk" icon={HeartPulse} /><div className="mt-5 flex flex-col items-center gap-5 rounded-xl bg-muted/45 p-4 sm:flex-row sm:justify-between"><ProgressionGauge risk={progression.progression_risk} /><div className="flex-1 text-center sm:text-left"><span className="inline-flex rounded-full bg-orange-500/10 px-2.5 py-1 text-xs font-semibold text-orange-700">{progression.risk_level.toUpperCase()}</span><div className="mt-3 flex items-baseline justify-center gap-2 sm:justify-start"><span className="text-sm text-muted-foreground">Risk score</span><span className="text-xl font-semibold text-foreground">{progression.risk_score.value} <span className="text-sm font-normal text-muted-foreground">/ {progression.risk_score.max}</span></span></div><p className="mt-2 text-xs leading-5 text-muted-foreground">Estimated likelihood over the next 12 months.</p></div></div></ResultCard>
+    <ResultCard delay={0.1}><SectionHeading eyebrow="Risk assessment" title="Progression risk" icon={HeartPulse} /><div className="mt-5 flex flex-col items-center gap-5 rounded-xl bg-muted/45 p-4 sm:flex-row sm:justify-between"><ProgressionGauge risk={progression.progression_risk} color={progression.risk_color} /><div className="flex-1 text-center sm:text-left"><span className="inline-flex rounded-full bg-orange-500/10 px-2.5 py-1 text-xs font-semibold text-orange-700">{progression.risk_level.toUpperCase()}</span><div className="mt-3 flex items-baseline justify-center gap-2 sm:justify-start"><span className="text-sm text-muted-foreground">Risk score</span><span className="text-xl font-semibold text-foreground">{progression.risk_score.value} <span className="text-sm font-normal text-muted-foreground">/ {progression.risk_score.max}</span></span></div><p className="mt-2 text-xs leading-5 text-muted-foreground">Estimated likelihood over the next 12 months.</p></div></div></ResultCard>
     <ResultCard delay={0.2}><SectionHeading title="Clinical summary" icon={ClipboardCheck} /><p className="mt-5 text-base leading-7 text-foreground">{progression.clinical_summary}</p></ResultCard>
-    <ResultCard delay={0.3}><SectionHeading title="Key risk factors" icon={AlertCircle} /><div className="mt-5 flex flex-wrap gap-2">{progression.key_factors.map((factor) => <span key={factor} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-2 text-xs font-medium text-foreground"><Plus className="size-3 text-primary" />{factor}</span>)}</div></ResultCard>
-    <ResultCard delay={0.4} className="border-orange-500/35 bg-orange-500/[0.035]"><div className="flex items-start justify-between gap-4"><SectionHeading title="Recommendation" icon={ArrowUpRight} /><span className="rounded-full bg-orange-500/10 px-2.5 py-1 text-xs font-semibold text-orange-700">Priority · Medium</span></div><p className="mt-5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Recommended action</p><p className="mt-2 text-base font-semibold leading-6 text-foreground">{progression.recommendation}</p><p className="mt-2 text-xs leading-5 text-muted-foreground">Discuss these results with the patient&apos;s ophthalmologist as part of a complete clinical evaluation.</p></ResultCard>
-  </div>
+    <ResultCard delay={0.3}>
+      <SectionHeading title="Key risk factors" icon={AlertCircle} />
+      <div className="mt-5 flex flex-wrap gap-2">
+        {progression.key_factors.map((item: any, index: number) => (
+          <span
+            key={`${item.factor}-${index}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-2 text-xs font-medium text-foreground"
+          >
+            <Plus className="size-3 text-primary" />
+            {item.factor}
+            <span className="ml-1 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              +{item.points}
+            </span>
+          </span>
+        ))}
+      </div>
+    </ResultCard>
+    <ResultCard delay={0.4} className="border-orange-500/35 bg-orange-500/[0.035]">
+
+      <div className="flex items-start justify-between">
+
+        <SectionHeading
+          title="Recommendation"
+          icon={ArrowUpRight}
+        />
+
+        <span className="rounded-full bg-orange-500/10 px-3 py-1 text-xs font-semibold text-orange-700">
+          {progression.recommendation.priority}
+        </span>
+
+      </div>
+
+      <div className="mt-6 space-y-5">
+
+        <div>
+
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Follow-up
+          </p>
+
+          <p className="mt-1 text-base font-semibold text-foreground">
+            {progression.recommendation.follow_up}
+          </p>
+
+        </div>
+
+        <div>
+
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Recommended Action
+          </p>
+
+          <p className="mt-1 text-sm leading-6 text-foreground">
+            {progression.recommendation.action}
+          </p>
+
+        </div>
+
+      </div>
+
+    </ResultCard>  </div>
 }
 
 function LoadingPanel({ previewUrl, step }: { previewUrl: string | null; step: number }) {
@@ -135,6 +194,7 @@ export function RetinalIQDashboard() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [hasAnalyzed, setHasAnalyzed] = useState(false)
+  const [analysis, setAnalysis] = useState<any>(null);
   const [processingStep, setProcessingStep] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
@@ -142,10 +202,38 @@ export function RetinalIQDashboard() {
   const updatePatient = (key: keyof PatientForm, value: string | boolean) => setPatient((current) => ({ ...current, [key]: value }))
   const handleFile = (nextFile: File) => { if (previewUrl) URL.revokeObjectURL(previewUrl); setFile(nextFile); setPreviewUrl(URL.createObjectURL(nextFile)); setHasAnalyzed(false) }
   const clearFile = () => { if (previewUrl) URL.revokeObjectURL(previewUrl); setFile(null); setPreviewUrl(null); setHasAnalyzed(false) }
-  const analyze = () => { if (!canAnalyze) return; setAnalyzing(true); setHasAnalyzed(false); setProcessingStep(0); window.setTimeout(() => { setAnalyzing(false); setHasAnalyzed(true) }, 6200) }
+  const analyze = async () => {
 
+    if (!canAnalyze || !file) return;
+
+    try {
+
+      setAnalyzing(true);
+      setHasAnalyzed(false);
+      setProcessingStep(0);
+
+      const result = await analyzeRetina(file, patient);
+
+      console.log(result);   // <-- IMPORTANT
+
+      setAnalysis(result);
+
+      setHasAnalyzed(true);
+
+    } catch (err) {
+
+      console.error(err);
+      alert("Prediction failed.");
+
+    } finally {
+
+      setAnalyzing(false);
+
+    }
+
+  };
   useEffect(() => { if (!analyzing) return; const timer = window.setInterval(() => setProcessingStep((current) => Math.min(current + 1, processingSteps.length - 1)), 1000); return () => window.clearInterval(timer) }, [analyzing])
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
 
-  return <main className="min-h-screen bg-background" style={{ backgroundImage: 'radial-gradient(ellipse at 16% 28%, transparent 0 18%, color-mix(in srgb, currentColor 3%, transparent) 18.4% 18.65%, transparent 19%), radial-gradient(ellipse at 82% 64%, transparent 0 21%, color-mix(in srgb, currentColor 3%, transparent) 21.35% 21.6%, transparent 22%)', backgroundSize: '720px 620px, 840px 700px', opacity: 1 }}><header className="border-b border-border/70 bg-card/85 backdrop-blur-xl"><div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-8"><BrandMark /><nav className="hidden items-center gap-6 md:flex"><a href="#about" className="text-sm text-muted-foreground transition-colors hover:text-foreground">About</a><a href="#documentation" className="text-sm text-muted-foreground transition-colors hover:text-foreground">Documentation</a><a href="https://github.com" className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"><ExternalLink className="size-4" />GitHub</a></nav><Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="Toggle navigation"><Menu data-icon="inline-start" /></Button></div>{mobileMenuOpen && <nav className="flex flex-col gap-3 border-t border-border/70 px-5 py-4 md:hidden"><a href="#about" className="text-sm text-muted-foreground">About</a><a href="#documentation" className="text-sm text-muted-foreground">Documentation</a><a href="https://github.com" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ExternalLink className="size-4" />GitHub</a></nav>}</header><div className="mx-auto max-w-7xl px-5 pb-10 pt-12 lg:px-8 lg:pb-16 lg:pt-16"><motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-10 max-w-3xl"><div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary"><Activity className="size-3.5" />Clinical decision support</div><h1 className="max-w-2xl text-balance text-4xl font-semibold tracking-[-0.04em] text-foreground sm:text-5xl lg:text-6xl">Early detection.<br /><span className="text-primary">Smarter decisions.</span></h1><p className="mt-5 max-w-2xl text-pretty text-base leading-7 text-muted-foreground sm:text-lg">Upload a retinal fundus image together with patient clinical information to receive AI-powered diabetic retinopathy grading and progression risk estimation.</p></motion.section><div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]"><motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="flex flex-col gap-4"><UploadPanel file={file} previewUrl={previewUrl} analyzing={analyzing} onFile={handleFile} onClear={clearFile} /><section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6"><SectionHeading eyebrow="Step 02" title="Patient information" icon={Stethoscope} /><div className="mt-5 grid gap-4 sm:grid-cols-3"><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">Age</span><input type="number" min="1" max="120" value={patient.age} onChange={(event) => updatePatient('age', event.target.value)} placeholder="e.g. 58" className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /></label><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">Diabetes duration</span><div className="relative"><input type="number" min="0" value={patient.duration} onChange={(event) => updatePatient('duration', event.target.value)} placeholder="e.g. 12" className="h-10 w-full rounded-lg border border-input bg-background px-3 pr-12 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /><span className="absolute right-3 top-2.5 text-xs text-muted-foreground">years</span></div></label><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">HbA1c</span><div className="relative"><input type="number" step="0.1" min="0" value={patient.hba1c} onChange={(event) => updatePatient('hba1c', event.target.value)} placeholder="e.g. 6.8" className="h-10 w-full rounded-lg border border-input bg-background px-3 pr-10 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /><span className="absolute right-3 top-2.5 text-xs text-muted-foreground">%</span></div></label></div><div className="mt-5 grid gap-2 sm:grid-cols-2"><ToggleField label="Hypertension" checked={patient.hypertension} onChange={(value) => updatePatient('hypertension', value)} /><ToggleField label="Kidney disease" checked={patient.kidneyDisease} onChange={(value) => updatePatient('kidneyDisease', value)} /><ToggleField label="Heart disease" checked={patient.heartDisease} onChange={(value) => updatePatient('heartDisease', value)} /><ToggleField label="High cholesterol" checked={patient.highCholesterol} onChange={(value) => updatePatient('highCholesterol', value)} /></div><Button className="mt-5 h-11 w-full" disabled={!canAnalyze || analyzing} onClick={analyze}>{analyzing ? 'Generating clinical report...' : 'Analyze retinal image'}<ChevronRight data-icon="inline-end" /></Button>{!canAnalyze && <p className="mt-3 text-center text-xs text-muted-foreground">Upload an image and complete the required patient fields to continue.</p>}</section></motion.div><div><AnimatePresence mode="wait">{analyzing ? <LoadingPanel key="loading" previewUrl={previewUrl} step={processingStep} /> : hasAnalyzed ? <motion.div key="results" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><ResultPanel /></motion.div> : <motion.section key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex min-h-[520px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center"><div className="pointer-events-none absolute inset-0 opacity-[0.025]" style={{ backgroundImage: 'radial-gradient(ellipse at 20% 35%, transparent 0 12%, currentColor 12.5% 12.9%, transparent 13.4%), radial-gradient(ellipse at 76% 65%, transparent 0 15%, currentColor 15.5% 15.9%, transparent 16.4%)' }} /><div className="relative flex size-24 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Eye className="size-12" strokeWidth={1.25} /><span className="absolute inset-3 rounded-full border border-primary/20" /></div><h2 className="relative mt-6 text-xl font-semibold tracking-tight text-foreground">AI Analysis Ready</h2><p className="relative mt-2 max-w-sm text-sm leading-6 text-muted-foreground">Upload a retinal fundus image and patient information to generate an AI-assisted diabetic retinopathy assessment.</p><div className="relative mt-6 inline-flex items-center gap-2 rounded-full bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary"><CircleAlert className="size-3.5" />Clinical decision support</div></motion.section>}</AnimatePresence></div></div><footer className="mt-14 flex flex-col gap-5 border-t border-border/70 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium text-foreground">Retinal-IQ v1.0</p><p className="mt-1">AI-assisted clinical decision support</p><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px]"><span>Powered by</span><span>EfficientNet-B0</span><span>FastAPI</span><span>Clinical Risk Engine</span></div></div><p className="max-w-md leading-5 sm:text-right">{analysisResponse.disclaimer}</p></footer></div></main>
+  return <main className="min-h-screen bg-background" style={{ backgroundImage: 'radial-gradient(ellipse at 16% 28%, transparent 0 18%, color-mix(in srgb, currentColor 3%, transparent) 18.4% 18.65%, transparent 19%), radial-gradient(ellipse at 82% 64%, transparent 0 21%, color-mix(in srgb, currentColor 3%, transparent) 21.35% 21.6%, transparent 22%)', backgroundSize: '720px 620px, 840px 700px', opacity: 1 }}><header className="border-b border-border/70 bg-card/85 backdrop-blur-xl"><div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-8"><BrandMark /><nav className="hidden items-center gap-6 md:flex"><a href="#about" className="text-sm text-muted-foreground transition-colors hover:text-foreground">About</a><a href="#documentation" className="text-sm text-muted-foreground transition-colors hover:text-foreground">Documentation</a><a href="https://github.com" className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"><ExternalLink className="size-4" />GitHub</a></nav><Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label="Toggle navigation"><Menu data-icon="inline-start" /></Button></div>{mobileMenuOpen && <nav className="flex flex-col gap-3 border-t border-border/70 px-5 py-4 md:hidden"><a href="#about" className="text-sm text-muted-foreground">About</a><a href="#documentation" className="text-sm text-muted-foreground">Documentation</a><a href="https://github.com" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ExternalLink className="size-4" />GitHub</a></nav>}</header><div className="mx-auto max-w-7xl px-5 pb-10 pt-12 lg:px-8 lg:pb-16 lg:pt-16"><motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-10 max-w-3xl"><div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary"><Activity className="size-3.5" />Clinical decision support</div><h1 className="max-w-2xl text-balance text-4xl font-semibold tracking-[-0.04em] text-foreground sm:text-5xl lg:text-6xl">Early detection.<br /><span className="text-primary">Smarter decisions.</span></h1><p className="mt-5 max-w-2xl text-pretty text-base leading-7 text-muted-foreground sm:text-lg">Upload a retinal fundus image together with patient clinical information to receive AI-powered diabetic retinopathy grading and progression risk estimation.</p></motion.section><div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]"><motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="flex flex-col gap-4"><UploadPanel file={file} previewUrl={previewUrl} analyzing={analyzing} onFile={handleFile} onClear={clearFile} /><section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6"><SectionHeading eyebrow="Step 02" title="Patient information" icon={Stethoscope} /><div className="mt-5 grid gap-4 sm:grid-cols-3"><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">Age</span><input type="number" min="1" max="120" value={patient.age} onChange={(event) => updatePatient('age', event.target.value)} placeholder="e.g. 58" className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /></label><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">Diabetes duration</span><div className="relative"><input type="number" min="0" value={patient.duration} onChange={(event) => updatePatient('duration', event.target.value)} placeholder="e.g. 12" className="h-10 w-full rounded-lg border border-input bg-background px-3 pr-12 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /><span className="absolute right-3 top-2.5 text-xs text-muted-foreground">years</span></div></label><label className="flex flex-col gap-2"><span className="text-xs font-medium text-muted-foreground">HbA1c</span><div className="relative"><input type="number" step="0.1" min="0" value={patient.hba1c} onChange={(event) => updatePatient('hba1c', event.target.value)} placeholder="e.g. 6.8" className="h-10 w-full rounded-lg border border-input bg-background px-3 pr-10 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary/15" /><span className="absolute right-3 top-2.5 text-xs text-muted-foreground">%</span></div></label></div><div className="mt-5 grid gap-2 sm:grid-cols-2"><ToggleField label="Hypertension" checked={patient.hypertension} onChange={(value) => updatePatient('hypertension', value)} /><ToggleField label="Kidney disease" checked={patient.kidneyDisease} onChange={(value) => updatePatient('kidneyDisease', value)} /><ToggleField label="Heart disease" checked={patient.heartDisease} onChange={(value) => updatePatient('heartDisease', value)} /><ToggleField label="High cholesterol" checked={patient.highCholesterol} onChange={(value) => updatePatient('highCholesterol', value)} /></div><Button className="mt-5 h-11 w-full" disabled={!canAnalyze || analyzing} onClick={analyze}>{analyzing ? 'Generating clinical report...' : 'Analyze retinal image'}<ChevronRight data-icon="inline-end" /></Button>{!canAnalyze && <p className="mt-3 text-center text-xs text-muted-foreground">Upload an image and complete the required patient fields to continue.</p>}</section></motion.div><div><AnimatePresence mode="wait">{analyzing ? <LoadingPanel key="loading" previewUrl={previewUrl} step={processingStep} /> : hasAnalyzed ? <motion.div key="results" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><ResultPanel data={analysis} /></motion.div> : <motion.section key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative flex min-h-[520px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center"><div className="pointer-events-none absolute inset-0 opacity-[0.025]" style={{ backgroundImage: 'radial-gradient(ellipse at 20% 35%, transparent 0 12%, currentColor 12.5% 12.9%, transparent 13.4%), radial-gradient(ellipse at 76% 65%, transparent 0 15%, currentColor 15.5% 15.9%, transparent 16.4%)' }} /><div className="relative flex size-24 items-center justify-center rounded-full border border-primary/20 bg-primary/5 text-primary"><Eye className="size-12" strokeWidth={1.25} /><span className="absolute inset-3 rounded-full border border-primary/20" /></div><h2 className="relative mt-6 text-xl font-semibold tracking-tight text-foreground">AI Analysis Ready</h2><p className="relative mt-2 max-w-sm text-sm leading-6 text-muted-foreground">Upload a retinal fundus image and patient information to generate an AI-assisted diabetic retinopathy assessment.</p><div className="relative mt-6 inline-flex items-center gap-2 rounded-full bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary"><CircleAlert className="size-3.5" />Clinical decision support</div></motion.section>}</AnimatePresence></div></div><footer className="mt-14 flex flex-col gap-5 border-t border-border/70 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium text-foreground">{analysis?.generated_by ?? "Retinal-IQ v1.0"}</p><p className="mt-1">Generated: {analysis?.generated_at ? new Date(analysis.generated_at).toLocaleString() : "—"}<br />AI-assisted clinical decision support</p><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px]"><span>Powered by</span><span>EfficientNet-B0</span><span>FastAPI</span><span>Clinical Risk Engine</span></div></div><p className="max-w-md leading-5 sm:text-right">{analysis?.disclaimer ?? "This assessment is AI-assisted and should not replace professional medical diagnosis."}</p></footer></div></main>
 }
