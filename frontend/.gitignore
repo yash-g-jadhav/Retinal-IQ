@@ -13,3 +13,107 @@ __v0_jsx-dev-runtime.ts
 node_modules
 .next/
 .DS_Store
+
+# ==========================
+# Python
+# ==========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Virtual Environments
+venv/
+env/
+.venv/
+
+# Python cache
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# ==========================
+# Model Files
+# ==========================
+*.pth
+*.pt
+*.ckpt
+*.h5
+*.onnx
+
+# If you don't want to upload trained models
+backend/models/*.pth
+backend/models/*.pt
+
+# ==========================
+# Jupyter
+# ==========================
+.ipynb_checkpoints/
+
+# ==========================
+# VS Code
+# ==========================
+.vscode/
+
+# ==========================
+# OS Files
+# ==========================
+.DS_Store
+Thumbs.db
+
+# ==========================
+# Logs
+# ==========================
+*.log
+
+# ==========================
+# Next.js
+# ==========================
+frontend/.next/
+frontend/out/
+
+# Node
+frontend/node_modules/
+
+# npm
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ==========================
+# Environment Variables
+# ==========================
+.env
+.env.*
+!.env.example
+
+# ==========================
+# PDF Reports
+# ==========================
+*.pdf
+
+# ==========================
+# Dataset
+# ==========================
+dataset/
+datasets/
+data/
+Fundus_img/
+
+# ==========================
+# Kaggle
+# ==========================
+kaggle.json
+
+# ==========================
+# Temporary Files
+# ==========================
+*.tmp
+*.temp
+
+# ==========================
+# Build
+# ==========================
+dist/
+build/
